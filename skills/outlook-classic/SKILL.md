@@ -50,6 +50,14 @@ The user may not be technical. Speak in plain language, in the user's language.
 asked to "send" from the start, still create the draft and show it, then call `send_draft` -
 the confirmation window lets them check before anything leaves.
 
+**"Send it from my other address"**
+The user may have several accounts in Outlook. `list_accounts` shows them. Pass the one they
+want as `account` to `create_draft`, `create_reply_draft` or `create_forward_draft`, or to
+`update_draft` to move a draft that already exists. Only accounts set up in Outlook can be
+used: if the address they name is not in `list_accounts`, tell them so rather than picking
+another. Every draft result shows `from` - check it is the address they asked for, and tell
+them which address the draft will be sent from.
+
 ## What `send_draft` returns
 
 | outcome | Meaning | Tell the user |
