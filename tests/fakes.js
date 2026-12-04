@@ -57,6 +57,13 @@ export class FakeBackend {
     return id;
   }
 
+  /** The second account set up in this pretend Outlook is me@example.net (IMAP). */
+  #from(account) {
+    if (!account) return {};
+    if (account.toLowerCase() !== "me@example.net") throw new NotFoundError(`No account named '${account}'`);
+    return { sender_name: "自分（別）", sender_address: "me@example.net", account_type: "imap" };
+  }
+
   #draft(id) {
     if (this.sentIds.has(id) || this.inbox.has(id)) throw new NotADraftError("not a draft");
     if (!this.drafts.has(id)) throw new NotFoundError("not found");
@@ -103,8 +110,9 @@ export class FakeBackend {
     fs.writeFileSync(destination, "data");
   }
 
-  async createDraft({ to, cc, bcc, subject, body, attachments }) {
+  async createDraft({ to, cc, bcc, subject, body, account = null, attachments }) {
     return this.#newDraft({
+      ...this.#from(account),
       to: people(to),
       cc: people(cc),
       bcc: people(bcc),
@@ -114,9 +122,10 @@ export class FakeBackend {
     });
   }
 
-  async createReplyDraft(id, body, replyAll) {
+  async createReplyDraft(id, body, replyAll, account = null) {
     const original = await this.readEmail(id);
     return this.#newDraft({
+      ...this.#from(account),
       to: [original.from],
       cc: replyAll ? people(original.cc) : [],
       subject: "RE: " + original.subject,
@@ -124,14 +133,15 @@ export class FakeBackend {
     });
   }
 
-  async createForwardDraft(id, to, body) {
-    return this.#newDraft({ to: people(to), subject: "FW: " + (await this.readEmail(id)).subject, body });
+  async createForwardDraft(id, to, body, account = null) {
+    return this.#newDraft({ ...this.#from(account), to: people(to), subject: "FW: " + (await this.readEmail(id)).subject, body });
   }
 
-  async updateDraft(id, { to, cc, bcc, subject, body }) {
+  async updateDraft(id, { to, cc, bcc, subject, body, account = null }) {
     const d = this.#draft(id);
     this.drafts.set(id, {
       ...d,
+      ...this.#from(account),
       to: to === null ? d.to : people(to),
       cc: cc === null ? d.cc : people(cc),
       bcc: bcc === null ? d.bcc : people(bcc),

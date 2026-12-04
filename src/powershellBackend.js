@@ -291,9 +291,10 @@ export class PowerShellBackend {
     return String((await this.call("create_draft", { to, cc, bcc, subject, body, account, attachments })).id);
   }
 
-  async createReplyDraft(emailId, body, replyAll) {
+  async createReplyDraft(emailId, body, replyAll, account = null) {
     const r = await this.call("create_reply_draft", {
       id: emailId,
+      account,
       text: body,
       html_block: htmlReplyBlock(body),
       reply_all: replyAll,
@@ -301,14 +302,21 @@ export class PowerShellBackend {
     return String(r.id);
   }
 
-  async createForwardDraft(emailId, to, body) {
-    const r = await this.call("create_forward_draft", { id: emailId, to, text: body, html_block: htmlReplyBlock(body) });
+  async createForwardDraft(emailId, to, body, account = null) {
+    const r = await this.call("create_forward_draft", {
+      id: emailId,
+      account,
+      to,
+      text: body,
+      html_block: htmlReplyBlock(body),
+    });
     return String(r.id);
   }
 
-  async updateDraft(draftId, { to, cc, bcc, subject, body, addAttachments }) {
+  async updateDraft(draftId, { to, cc, bcc, subject, body, account = null, addAttachments }) {
     await this.call("update_draft", {
       id: draftId,
+      account,
       set_to: to !== null,
       to: to ?? [],
       set_cc: cc !== null,

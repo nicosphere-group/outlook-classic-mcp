@@ -178,19 +178,19 @@ export class MailService {
     return this.#draftResult(id);
   }
 
-  async createReplyDraft({ email_id, body, reply_all = false }) {
-    const id = await this.backend.createReplyDraft(email_id, body ?? "", Boolean(reply_all));
+  async createReplyDraft({ email_id, body, reply_all = false, account }) {
+    const id = await this.backend.createReplyDraft(email_id, body ?? "", Boolean(reply_all), blank(account));
     if (reply_all) this.replyAllDrafts.add(id);
     return this.#draftResult(id);
   }
 
-  async createForwardDraft({ email_id, to, body = "" }) {
+  async createForwardDraft({ email_id, to, body = "", account }) {
     const recipients = cleanAddresses(to, "to");
     if (recipients.length === 0) throw new InvalidInputError("Give at least one address to forward to.");
-    return this.#draftResult(await this.backend.createForwardDraft(email_id, recipients, body ?? ""));
+    return this.#draftResult(await this.backend.createForwardDraft(email_id, recipients, body ?? "", blank(account)));
   }
 
-  async updateDraft({ draft_id, to, cc, bcc, subject, body, add_attachments }) {
+  async updateDraft({ draft_id, to, cc, bcc, subject, body, account, add_attachments }) {
     const files = checkAttachSources(add_attachments, this.config.attachRoots);
     const list = (values, field) => (values === undefined || values === null ? null : cleanAddresses(values, field));
     await this.backend.updateDraft(draft_id, {
@@ -199,6 +199,7 @@ export class MailService {
       bcc: list(bcc, "bcc"),
       subject: subject ?? null,
       body: body ?? null,
+      account: blank(account),
       addAttachments: files,
     });
     return this.#draftResult(draft_id);

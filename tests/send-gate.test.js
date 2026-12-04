@@ -158,3 +158,48 @@ test("reply-all and external recipients are highlighted", withRig({ decision: "c
   assert.ok(codes.has("reply_all"));
   assert.ok(codes.has("external"));
 }));
+
+// ---- choosing which account to send from ----
+
+test("a reply can be sent from another of the user's accounts", withRig({ decision: "send" }, async (rig) => {
+  rig.backend.addInbox("store.mail1");
+  const usual = await rig.service.createReplyDraft({ email_id: "store.mail1", body: "承知しました。" });
+  assert.equal(usual.draft.from, "me@example.com");
+
+  const other = await rig.service.createReplyDraft({ email_id: "store.mail1", body: "承知しました。", account: "me@example.net" });
+  assert.equal(other.draft.from, "me@example.net");
+
+  const result = await rig.service.sendDraft({ draft_id: other.draft_id });
+  assert.equal(rig.confirmer.asked[0].snapshot.sender_address, "me@example.net"); // the window shows it
+  assert.equal(result.outcome, "queued"); // that account is IMAP
+  assert.equal(lastAudit(rig).from, "me@example.net");
+}));
+
+test("forward and new mail accept an account; blank means Outlook's choice", withRig({}, async (rig) => {
+  rig.backend.addInbox("store.mail1");
+  const forward = await rig.service.createForwardDraft({ email_id: "store.mail1", to: ["a@example.com"], account: "ME@example.net" });
+  assert.equal(forward.draft.from, "me@example.net");
+  const fresh = await rig.service.createDraft({ to: ["a@example.com"], subject: "s", body: "b", account: "me@example.net" });
+  assert.equal(fresh.draft.from, "me@example.net");
+  const blank = await rig.service.createReplyDraft({ email_id: "store.mail1", body: "x", account: "   " });
+  assert.equal(blank.draft.from, "me@example.com");
+}));
+
+test("an existing draft can be moved to another account, and that counts as a change", withRig({ decision: "send" }, async (rig) => {
+  const id = await draft(rig);
+  const updated = await rig.service.updateDraft({ draft_id: id, account: "me@example.net" });
+  assert.equal(updated.draft.from, "me@example.net");
+  assert.equal(updated.draft.subject, "お見積りの件"); // nothing else changed
+
+  // Switching the account while the confirmation window is open must not be sent.
+  const second = await draft(rig);
+  rig.confirmer.during = () => rig.service.updateDraft({ draft_id: second, account: "me@example.net" });
+  assert.equal((await rig.service.sendDraft({ draft_id: second })).outcome, "changed");
+  assert.equal(rig.backend.sent.length, 0);
+}));
+
+test("an account that is not set up in Outlook is refused, and no draft is left behind", withRig({}, async (rig) => {
+  rig.backend.addInbox("store.mail1");
+  await assert.rejects(rig.service.createReplyDraft({ email_id: "store.mail1", body: "x", account: "someone@else.example" }));
+  assert.equal(rig.backend.drafts.size, 0);
+}));

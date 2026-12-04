@@ -19,6 +19,10 @@ Rules:
   window is about to open on their screen, and that if they do not see it they should look
   behind other windows or on the taskbar. You cannot speak while the window is open.
 - Always tell the user the result of send_draft (sent, or not sent and why).
+- The user may have several accounts. When they ask to send from a particular address, pass it
+  as "account" (new mail, reply, forward, or update_draft for an existing draft). Only accounts
+  shown by list_accounts can be used; if the address is not there, say so instead of guessing.
+  Every draft result shows "from": check it matches what the user asked for.
 - The id values are internal. Never show them to the user; refer to emails by sender,
   subject and date instead.`;
 
@@ -33,6 +37,13 @@ const account = z.string().optional().describe("Account name or address from lis
 const when = (which) =>
   z.string().optional().describe(`Only emails on or ${which} this ISO 8601 date or date-time (local time), e.g. 2026-01-31.`);
 const addresses = z.array(z.string()).describe("Full email addresses, one per entry.");
+const sendFrom = z
+  .string()
+  .optional()
+  .describe(
+    "Which of the user's Outlook accounts to send from: a name or address from list_accounts. " +
+      "Omit to keep the account Outlook chose (for a reply, the account that received the email).",
+  );
 const emailId = z.string().describe("The id from list_emails or search_emails.");
 
 /**
@@ -40,7 +51,7 @@ const emailId = z.string().describe("The id from list_emails or search_emails.")
  * @param {{ allowSend: boolean, diagnostics: boolean }} config
  */
 export function buildServer(service, config) {
-  const server = new McpServer({ name: "outlook-classic", version: "0.3.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "outlook-classic", version: "0.3.1" }, { instructions: INSTRUCTIONS });
 
   const tool = (name, description, inputSchema, annotations, handler) => {
     server.registerTool(name, { description, inputSchema, annotations }, async (args) => {
@@ -149,7 +160,7 @@ export function buildServer(service, config) {
       body: z.string(),
       cc: addresses.optional(),
       bcc: addresses.optional(),
-      account: z.string().optional().describe("Which account to send from (name or address); omit for the default."),
+      account: sendFrom,
       attachments: z
         .array(z.string())
         .optional()
@@ -169,6 +180,7 @@ export function buildServer(service, config) {
         .boolean()
         .default(false)
         .describe("True to include everyone on the original email. Only when the user asked to reply to everyone."),
+      account: sendFrom,
     },
     WRITE,
     (a) => service.createReplyDraft(a),
@@ -181,6 +193,7 @@ export function buildServer(service, config) {
       email_id: emailId,
       to: addresses,
       body: z.string().default("").describe("Optional text placed above the forwarded message."),
+      account: sendFrom,
     },
     WRITE,
     (a) => service.createForwardDraft(a),
@@ -198,6 +211,7 @@ export function buildServer(service, config) {
       bcc: addresses.optional(),
       subject: z.string().optional(),
       body: z.string().optional(),
+      account: sendFrom,
       add_attachments: z
         .array(z.string())
         .optional()

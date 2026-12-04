@@ -283,6 +283,38 @@ Check 'forward ok' $r.ok $true
 $entry = ([string]$r.result.id).Split('.')[1]
 Check 'forward text on top of a plain-text mail' ($script:registry[$entry].Body.StartsWith('fyi')) $true
 
+# choosing which account to send from
+$otherAccount = [pscustomobject]@{ DisplayName = 'Other'; SmtpAddress = 'other@example.net'; AccountType = 1; DeliveryStore = $store }
+$ns.Accounts.Push($otherAccount)
+
+$r = Ask 'create_reply_draft' @{ id = $firstId; account = $null; text = 'a'; html_block = '<div>a</div><br>'; reply_all = $false }
+$r = Ask 'get_draft' @{ id = [string]$r.result.id }
+Check 'a reply without an account keeps the default sender' $r.result.sender_address 'me@example.com'
+
+$r = Ask 'create_reply_draft' @{ id = $firstId; account = 'other@example.net'; text = 'a'; html_block = '<div>a</div><br>'; reply_all = $false }
+Check 'reply from another account ok' $r.ok $true
+$r = Ask 'get_draft' @{ id = [string]$r.result.id }
+Check 'reply sender is the chosen account' $r.result.sender_address 'other@example.net'
+Check 'reply account type follows the chosen account' $r.result.account_type 'imap'
+
+$r = Ask 'create_forward_draft' @{ id = $firstId; account = 'OTHER'; to = @('f@example.com'); text = 'fyi'; html_block = '<div>fyi</div><br>' }
+$r = Ask 'get_draft' @{ id = [string]$r.result.id }
+Check 'forward: account can be given by name, any case' $r.result.sender_address 'other@example.net'
+
+$before = $script:registry.Count
+$r = Ask 'create_reply_draft' @{ id = $firstId; account = 'nobody@example.org'; text = 'a'; html_block = ''; reply_all = $false }
+Check 'an account that is not set up is refused' $r.kind 'not_found'
+Check 'a refused account leaves no draft behind' $script:registry.Count $before
+
+$r = Ask 'update_draft' @{ id = $draftId; account = 'other@example.net'; set_to = $false; to = @(); set_cc = $false; cc = @(); set_bcc = $false; bcc = @(); set_subject = $false; subject = ''; set_body = $false; body = ''; add_attachments = @() }
+Check 'update with an account ok' $r.ok $true
+$r = Ask 'get_draft' @{ id = $draftId }
+Check 'an existing draft can be moved to another account' $r.result.sender_address 'other@example.net'
+Check 'moving the account changes nothing else' $r.result.body 'changed'
+$r = Ask 'update_draft' @{ id = $draftId; account = $null; set_to = $false; to = @(); set_cc = $false; cc = @(); set_bcc = $false; bcc = @(); set_subject = $true; subject = 'kept'; set_body = $false; body = ''; add_attachments = @() }
+$r = Ask 'get_draft' @{ id = $draftId }
+Check 'an update without an account keeps the chosen one' $r.result.sender_address 'other@example.net'
+
 $r = Ask 'display' @{ id = $draftId }
 Check 'display ok' $r.ok $true
 Check 'display did not send' $script:registry[$draftId.Split('.')[1]].Sent $false

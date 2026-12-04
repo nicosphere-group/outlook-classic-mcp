@@ -471,16 +471,33 @@ function Add-TextOnTop($mail, [string]$text, [string]$htmlBlock) {
     }
 }
 
+# Chooses which of the user's Outlook accounts the mail is sent from. Does nothing when no
+# account is named. Fails loudly rather than leaving the mail on the wrong account.
+function Set-SendAccount($mail, $name) {
+    if ([string]::IsNullOrWhiteSpace([string]$name)) { return }
+    $account = Find-Account (Get-Ns) ([string]$name)
+    if ($null -eq $account) {
+        Fail 'not_found' "No account named '$name' is set up in Outlook. Use a name or address from list_accounts."
+    }
+    # From PowerShell a plain assignment does not always stick for this property, so set it
+    # through the object's own interface first and fall back to the assignment.
+    try {
+        $null = $mail.GetType().InvokeMember('SendUsingAccount', [System.Reflection.BindingFlags]::SetProperty, $null, $mail, @($account))
+    } catch {
+        $mail.SendUsingAccount = $account
+    }
+    $chosen = $null
+    try { $chosen = $mail.SendUsingAccount } catch { }
+    if ($null -eq $chosen -or ([string]$chosen.SmtpAddress -ine [string]$account.SmtpAddress)) {
+        Fail 'error' "Outlook did not accept '$name' as the sending account, so the draft was not saved with it."
+    }
+}
+
 function Invoke-CreateDraft($p) {
     $app = Get-App
     $ns = Get-Ns
     $mail = $app.CreateItem(0)
-    if (-not [string]::IsNullOrWhiteSpace([string]$p.account)) {
-        $account = Find-Account $ns ([string]$p.account)
-        if ($null -eq $account) { Fail 'not_found' "No account named '$($p.account)' was found." }
-        # A plain assignment does not stick for this property from PowerShell.
-        $null = $mail.GetType().InvokeMember('SendUsingAccount', [System.Reflection.BindingFlags]::SetProperty, $null, $mail, @($account))
-    }
+    Set-SendAccount $mail $p.account
     $mail.To = Join-Addresses $p.to
     $mail.CC = Join-Addresses $p.cc
     $mail.BCC = Join-Addresses $p.bcc
@@ -495,6 +512,7 @@ function Invoke-CreateDraft($p) {
 function Invoke-CreateReplyDraft($p) {
     $original = Find-Item ([string]$p.id)
     if ([bool]$p.reply_all) { $reply = $original.ReplyAll() } else { $reply = $original.Reply() }
+    Set-SendAccount $reply $p.account
     Add-TextOnTop $reply ([string]$p.text) ([string]$p.html_block)
     $null = $reply.Save()
     return @{ id = Get-ItemId $reply }
@@ -505,6 +523,7 @@ function Invoke-CreateForwardDraft($p) {
     $forward = $original.Forward()
     $forward.To = Join-Addresses $p.to
     $null = $forward.Recipients.ResolveAll()
+    Set-SendAccount $forward $p.account
     Add-TextOnTop $forward ([string]$p.text) ([string]$p.html_block)
     $null = $forward.Save()
     return @{ id = Get-ItemId $forward }
@@ -512,6 +531,7 @@ function Invoke-CreateForwardDraft($p) {
 
 function Invoke-UpdateDraft($p) {
     $mail = Find-Draft ([string]$p.id)
+    Set-SendAccount $mail $p.account
     $recipientsChanged = $false
     if ([bool]$p.set_to) { $mail.To = Join-Addresses $p.to; $recipientsChanged = $true }
     if ([bool]$p.set_cc) { $mail.CC = Join-Addresses $p.cc; $recipientsChanged = $true }
